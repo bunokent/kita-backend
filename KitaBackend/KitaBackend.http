@@ -1,0 +1,6 @@
+@KitaBackend_HostAddress = http://localhost:5182
+
+GET {{KitaBackend_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###

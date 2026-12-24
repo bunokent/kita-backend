@@ -1,0 +1,72 @@
+# KITA backend — Render blueprint (Docker web service).
+#
+# Database: Supabase (external). No Render Postgres is provisioned here.
+#
+# Several values are declared with `sync: false` so they are never stored in this file.
+# After Render creates the service, open it -> Environment and fill them in BEFORE the
+# first deploy:
+#   - ConnectionStrings__Default            : your Supabase connection string
+#   - Seed__CoordinatorEmail                : the coordinator's sign-in email
+#   - Seed__CoordinatorPassword             : that account's login password
+#   - Smtp__Host / __Username / __From / __Password : your email sender (password resets)
+services:
+  - type: web
+    name: kita-api
+    runtime: docker
+    plan: free # change to "starter" to keep the service awake (no cold starts)
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    envVars:
+      - key: ASPNETCORE_ENVIRONMENT
+        value: Production
+      # Apply EF migrations + seed automatically when the container starts.
+      - key: RunMigrationsOnStartup
+        value: "true"
+
+      # --- Database (Supabase) ---
+      # Paste either format; the app normalizes both:
+      #   postgresql://postgres:[PASSWORD]@db.[PROJECT-REF].supabase.co:5432/postgres
+      #   Host=...;Port=5432;Database=postgres;Username=...;Password=...;SSL Mode=Require
+      # Prefer the direct connection (db.<ref>.supabase.co:5432) for EF Core migrations.
+      - key: ConnectionStrings__Default
+        sync: false
+
+      # --- JWT ---
+      # Render generates a strong random signing key (>= 32 characters).
+      - key: Jwt__Key
+        generateValue: true
+
+      # --- Coordinator account (seeded on first boot) ---
+      # Set BOTH before the first deploy. The seeder creates the account only when an
+      # email is present, and only once (when the users table is empty).
+      - key: Seed__CoordinatorEmail
+        sync: false
+      - key: Seed__CoordinatorPassword
+        sync: false
+
+      # --- Password-reset email (SMTP) ---
+      # Host / Username / From / Password are yours; Port / FromName / UseStartTls have
+      # sensible defaults. Gmail example: Host=smtp.gmail.com, Port=587,
+      # Username=you@gmail.com, Password=<16-character app password>, From=you@gmail.com.
+      - key: Smtp__Host
+        sync: false
+      - key: Smtp__Port
+        value: "587"
+      - key: Smtp__Username
+        sync: false
+      - key: Smtp__Password
+        sync: false
+      - key: Smtp__From
+        sync: false
+      - key: Smtp__FromName
+        value: "KITA GPP"
+      - key: Smtp__UseStartTls
+        value: "true"
+
+      # --- Frontend ---
+      # App__FrontendUrl builds the password-reset link; keep it equal to the allowed CORS
+      # origin below. Replace the placeholder with your real frontend URL (no trailing slash).
+      - key: App__FrontendUrl
+        value: https://REPLACE-WITH-YOUR-FRONTEND-URL
+      - key: Cors__Origins__0
+        value: https://REPLACE-WITH-YOUR-FRONTEND-URL

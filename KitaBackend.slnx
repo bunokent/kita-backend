@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="KitaBackend/KitaBackend.csproj" />
+  <Project Path="Kita.Tests/Kita.Tests.csproj" />
+</Solution>
