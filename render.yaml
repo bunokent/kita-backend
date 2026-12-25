@@ -8,7 +8,7 @@
 #   - ConnectionStrings__Default            : your Supabase connection string
 #   - Seed__CoordinatorEmail                : the coordinator's sign-in email
 #   - Seed__CoordinatorPassword             : that account's login password
-#   - Smtp__Host / __Username / __From / __Password : your email sender (password resets)
+#   - Brevo__ApiKey / Brevo__FromEmail : your Brevo email sender (password resets)
 services:
   - type: web
     name: kita-api
@@ -44,24 +44,18 @@ services:
       - key: Seed__CoordinatorPassword
         sync: false
 
-      # --- Password-reset email (SMTP) ---
-      # Host / Username / From / Password are yours; Port / FromName / UseStartTls have
-      # sensible defaults. Gmail example: Host=smtp.gmail.com, Port=587,
-      # Username=you@gmail.com, Password=<16-character app password>, From=you@gmail.com.
-      - key: Smtp__Host
+      # --- Password-reset email (Brevo API) ---
+      # Brevo sends over HTTPS (port 443) so it works on Render's free tier where
+      # outbound SMTP (port 587) is blocked.
+      #
+      # Get your API key at Brevo → SMTP & API → API Keys.
+      # The sender email must be a verified sender in Brevo (Senders & domains).
+      - key: Brevo__ApiKey
         sync: false
-      - key: Smtp__Port
-        value: "587"
-      - key: Smtp__Username
+      - key: Brevo__FromEmail
         sync: false
-      - key: Smtp__Password
-        sync: false
-      - key: Smtp__From
-        sync: false
-      - key: Smtp__FromName
+      - key: Brevo__FromName
         value: "KITA GPP"
-      - key: Smtp__UseStartTls
-        value: "true"
 
       # --- Frontend ---
       # App__FrontendUrl builds the password-reset link; keep it equal to the allowed CORS

@@ -1,66 +1,81 @@
-using MailKit;
-using MailKit.Net.Smtp;
-using MailKit.Security;
-using MimeKit;
+using System.Text;
+using System.Text.Json;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 
 namespace KitaBackend.Services;
 
-/// <summary>Sends transactional email over SMTP. Used for password-reset messages.</summary>
+/// <summary>Sends transactional email through the Brevo API. Used for password-reset messages.</summary>
 public interface IEmailSender
 {
     Task SendAsync(string to, string subject, string htmlBody, CancellationToken cancellationToken = default);
 }
 
 /// <summary>
-/// SMTP sender configured through the <c>Smtp</c> section. The password is a secret and is
-/// supplied by environment variable (<c>Smtp__Password</c>), never in appsettings.json.
+/// Brevo HTTP API sender configured through the <c>Brevo</c> section. The API key is a secret and is
+/// supplied by environment variable (<c>Brevo__ApiKey</c>), never in appsettings.json.
+/// Uses HTTPS (port 443) so it works on Render's free tier where outbound SMTP is blocked.
 /// If host or from-address is missing the message is skipped with a warning instead of throwing,
 /// so a misconfigured sender never crashes an unrelated request.
 /// </summary>
-public class SmtpEmailSender(IConfiguration config, ILogger<SmtpEmailSender> logger) : IEmailSender
+public class BrevoEmailSender(IConfiguration config, ILogger<BrevoEmailSender> logger) : IEmailSender
 {
+    private const string BrevoApiUrl = "https://api.brevo.com/v3/smtp/email";
+
     public async Task SendAsync(string to, string subject, string htmlBody, CancellationToken cancellationToken = default)
     {
-        var host = config["Smtp:Host"];
-        var from = config["Smtp:From"];
+        var apiKey = config["Brevo:ApiKey"];
+        var fromEmail = config["Brevo:FromEmail"];
+        var fromName = config["Brevo:FromName"] ?? "KITA GPP";
 
-        if (string.IsNullOrWhiteSpace(host) || string.IsNullOrWhiteSpace(from))
+        if (string.IsNullOrWhiteSpace(apiKey))
         {
             logger.LogWarning(
-                "SMTP is not configured (Smtp:Host / Smtp:From); the message to {To} was not sent.", to);
+                "Brevo API key is not configured (Brevo:ApiKey); the message to {To} was not sent.", to);
             return;
         }
 
-        var port = config.GetValue("Smtp:Port", 587);
-        var username = config["Smtp:Username"];
-        var password = config["Smtp:Password"];
-        var fromName = config["Smtp:FromName"];
-        var useStartTls = config.GetValue("Smtp:UseStartTls", true);
+        if (string.IsNullOrWhiteSpace(fromEmail))
+        {
+            logger.LogWarning(
+                "Brevo sender email is not configured (Brevo:FromEmail); the message to {To} was not sent.", to);
+            return;
+        }
 
-        var message = new MimeMessage();
-        message.From.Add(string.IsNullOrWhiteSpace(fromName)
-            ? MailboxAddress.Parse(from)
-            : new MailboxAddress(fromName, from));
-        message.To.Add(MailboxAddress.Parse(to));
-        message.Subject = subject;
-        message.Body = new BodyBuilder { HtmlBody = htmlBody }.ToMessageBody();
+        var payload = new
+        {
+            sender = new { name = fromName, email = fromEmail },
+            to = new[] { new { email = to } },
+            subject,
+            htmlContent = htmlBody
+        };
 
-        using var client = new SmtpClient();
+        var json = JsonSerializer.Serialize(payload);
+        using var content = new StringContent(json, Encoding.UTF8, "application/json");
+
+        using var client = new HttpClient();
+        client.DefaultRequestHeaders.Add("api-key", apiKey);
+        client.DefaultRequestHeaders.Add("accept", "application/json");
+
         try
         {
-            var socketOptions = useStartTls ? SecureSocketOptions.StartTls : SecureSocketOptions.Auto;
-            await client.ConnectAsync(host, port, socketOptions, cancellationToken);
-            if (!string.IsNullOrWhiteSpace(username))
+            var response = await client.PostAsync(BrevoApiUrl, content, cancellationToken);
+            var responseBody = await response.Content.ReadAsStringAsync(cancellationToken);
+
+            if (!response.IsSuccessStatusCode)
             {
-                await client.AuthenticateAsync(username, password ?? string.Empty, cancellationToken);
+                logger.LogError(
+                    "Brevo API returned {StatusCode} for {To}: {Body}",
+                    response.StatusCode, to, responseBody);
+                throw new HttpRequestException(
+                    $"Brevo API returned {response.StatusCode}: {responseBody}");
             }
-            await client.SendAsync(message, cancellationToken);
-            await client.DisconnectAsync(quit: true, cancellationToken);
-            logger.LogInformation("Sent '{Subject}' to {To}.", subject, to);
+
+            logger.LogInformation("Sent '{Subject}' to {To} via Brevo API.", subject, to);
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Failed to send '{Subject}' to {To}.", subject, to);
+            logger.LogError(ex, "Failed to send '{Subject}' to {To} via Brevo API.", subject, to);
             throw;
         }
     }

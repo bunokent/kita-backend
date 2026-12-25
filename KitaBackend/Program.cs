@@ -75,8 +75,8 @@ builder.Services.AddCors(options =>
         policy.WithOrigins(corsOrigins).AllowAnyHeader().AllowAnyMethod());
 });
 
-// Transactional email (password resets) over SMTP.
-builder.Services.AddSingleton<IEmailSender, SmtpEmailSender>();
+// Transactional email (password resets) over the Brevo HTTP API.
+builder.Services.AddSingleton<IEmailSender, BrevoEmailSender>();
 
 if (builder.Environment.IsDevelopment())
 {

@@ -158,7 +158,7 @@ public class AuthController(
         }
         catch
         {
-            // Never surface send failures to the caller; the error is logged by SmtpEmailSender.
+            // Never surface send failures to the caller; the error is logged by BrevoEmailSender.
         }
 
         return NoContent();
@@ -259,7 +259,7 @@ public class AuthController(
         }
         catch
         {
-            // Never surface send failures to the caller; the error is logged by SmtpEmailSender.
+            // Never surface send failures to the caller; the error is logged by BrevoEmailSender.
         }
 
         return NoContent();
