@@ -148,6 +148,19 @@ public class AuthController(
         user.PasswordResetTokenHash = null;
         user.PasswordResetTokenExpiresAt = null;
         await db.SaveChangesAsync();
+
+        try
+        {
+            await emailSender.SendAsync(
+                user.Email,
+                "Your KITA password was changed",
+                BuildPasswordChangedEmailHtml(user.Email, DateTimeOffset.UtcNow));
+        }
+        catch
+        {
+            // Never surface send failures to the caller; the error is logged by SmtpEmailSender.
+        }
+
         return NoContent();
     }
 
@@ -236,6 +249,19 @@ public class AuthController(
         user.PasswordResetTokenHash = null;
         user.PasswordResetTokenExpiresAt = null;
         await db.SaveChangesAsync();
+
+        try
+        {
+            await emailSender.SendAsync(
+                user.Email,
+                "Your KITA password was changed",
+                BuildPasswordChangedEmailHtml(user.Email, DateTimeOffset.UtcNow));
+        }
+        catch
+        {
+            // Never surface send failures to the caller; the error is logged by SmtpEmailSender.
+        }
+
         return NoContent();
     }
 
@@ -291,6 +317,67 @@ public class AuthController(
         sb.Append("<p>If you didn't request this, you can ignore this email — your password stays the same.</p>");
         sb.Append("<p>KITA &middot; Gulayan sa Paaralan</p>");
         sb.Append("</div>");
+        return sb.ToString();
+    }
+
+    /// <summary>Beautiful HTML security notification sent after a password change.</summary>
+    private static string BuildPasswordChangedEmailHtml(string email, DateTimeOffset changedAt)
+    {
+        var formattedTime = changedAt.ToString("MMMM d, yyyy 'at' h:mm tt",
+            System.Globalization.CultureInfo.InvariantCulture) + " UTC";
+
+        var sb = new StringBuilder();
+        sb.Append("<!DOCTYPE html>");
+        sb.Append("<html lang=\"en\">");
+        sb.Append("<head>");
+        sb.Append("<meta charset=\"UTF-8\">");
+        sb.Append("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">");
+        sb.Append("<title>Your KITA password was changed</title>");
+        sb.Append("</head>");
+        sb.Append("<body style=\"margin:0;padding:0;background:#F4F0E8;font-family:'Segoe UI',Roboto,Helvetica,Arial,sans-serif\">");
+        sb.Append("<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"background:#F4F0E8;padding:40px 0\">");
+        sb.Append("<tr><td align=\"center\">");
+        sb.Append("<table role=\"presentation\" width=\"600\" cellpadding=\"0\" cellspacing=\"0\" style=\"max-width:600px;width:100%;background:#ffffff;border-radius:14px;overflow:hidden;box-shadow:0 6px 30px rgba(0,0,0,0.07)\">");
+
+        // Header
+        sb.Append("<tr><td align=\"center\" style=\"background:#1E5B3A;padding:32px 24px\">");
+        sb.Append("<h1 style=\"margin:0;color:#ffffff;font-size:26px;font-weight:800;letter-spacing:0.5px\">KITA</h1>");
+        sb.Append("<p style=\"margin:6px 0 0;color:#D9EAD7;font-size:13px;letter-spacing:1px\">Gulayan sa Paaralan · School Garden Ledger</p>");
+        sb.Append("</td></tr>");
+
+        // Body
+        sb.Append("<tr><td style=\"padding:36px 30px;color:#2B2118\">");
+        sb.Append("<p style=\"margin:0 0 14px;font-size:17px;color:#1E5B3A;font-weight:700\">Your password was changed</p>");
+        sb.Append($"<p style=\"margin:0 0 22px;font-size:15px;line-height:1.7\">Hi,</p>");
+        sb.Append($"<p style=\"margin:0 0 26px;font-size:15px;line-height:1.7\">The password for your account <strong style=\"color:#1E5B3A\">{System.Net.WebUtility.HtmlEncode(email)}</strong> was successfully updated on <strong>{formattedTime}</strong>.</p>");
+
+        // Security notice box
+        sb.Append("<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"background:#F0F7EE;border:1px solid #D9EAD7;border-radius:10px;margin-bottom:28px\">");
+        sb.Append("<tr><td style=\"padding:20px 24px\">");
+        sb.Append("<p style=\"margin:0 0 10px;font-size:12px;color:#1E5B3A;font-weight:800;text-transform:uppercase;letter-spacing:0.8px\">Security notice</p>");
+        sb.Append("<p style=\"margin:0;font-size:14px;color:#2B2118;line-height:1.6\">If you made this change, no further action is needed. Your account is secure.</p>");
+        sb.Append("</td></tr>");
+        sb.Append("</table>");
+
+        // If not you section
+        sb.Append("<p style=\"margin:0 0 10px;font-size:15px;color:#2B2118\">If <strong>you did not change your password</strong>, please secure your account immediately:</p>");
+        sb.Append("<ol style=\"margin:10px 0 28px;padding-left:22px;color:#2B2118;font-size:14px;line-height:1.8\">");
+        sb.Append("<li style=\"margin-bottom:6px\">Log in to KITA and change your password again.</li>");
+        sb.Append("<li style=\"margin-bottom:6px\">If you cannot log in, contact your school administrator right away.</li>");
+        sb.Append("</ol>");
+
+        sb.Append("<p style=\"margin:0;font-size:13px;color:#8A7A66\">This is an automated security notification from KITA. Please do not reply to this email.</p>");
+        sb.Append("</td></tr>");
+
+        // Footer
+        sb.Append("<tr><td align=\"center\" style=\"padding:26px 24px;color:#8A7A66;font-size:11px;letter-spacing:0.8px;border-top:1px solid #E8E0D2\">");
+        sb.Append("KITA &middot; Gulayan sa Paaralan<br>");
+        sb.Append("School Garden &amp; GPP Ledger");
+        sb.Append("</td></tr>");
+
+        sb.Append("</table></td></tr></table>");
+        sb.Append("</body></html>");
+
         return sb.ToString();
     }
 }
