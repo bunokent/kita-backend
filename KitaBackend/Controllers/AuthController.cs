@@ -196,7 +196,7 @@ public class AuthController(
                 await emailSender.SendAsync(
                     user.Email,
                     "Reset your KITA password",
-                    BuildResetEmailHtml(user.Email, BuildResetLink(token), token, minutes));
+                    BuildResetEmailHtml(user.Email, BuildResetLink(token), minutes));
             }
             catch
             {
@@ -301,83 +301,82 @@ public class AuthController(
         return $"{frontendUrl.TrimEnd('/')}/reset-password?token={Uri.EscapeDataString(token)}";
     }
 
-    private static string BuildResetEmailHtml(string email, string? link, string token, int minutes)
+    // Shared email typography. A system stack keeps every mail client consistent.
+    private const string EmailFont = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif";
+
+    /// <summary>
+    /// Minimal, premium email shell: a soft paper background, one white card, a single
+    /// green accent, and generous space. Shared by every KITA transactional email.
+    /// </summary>
+    private static string BuildEmailShell(string title, string preheader, string content)
     {
         var sb = new StringBuilder();
-        sb.Append("<div style=\"font-family:Segoe UI,Arial,sans-serif;color:#2B2118;line-height:1.5\">");
-        sb.Append("<p>Hi,</p>");
-        sb.Append($"<p>We received a request to reset the password for <strong>{System.Net.WebUtility.HtmlEncode(email)}</strong>.</p>");
-        if (link is not null)
-        {
-            sb.Append($"<p><a href=\"{link}\" style=\"display:inline-block;background:#1E5B3A;color:#fff;text-decoration:none;padding:10px 18px;border-radius:6px\">Reset your password</a></p>");
-            sb.Append("<p>If the button does not work, copy this reset code into the reset screen:</p>");
-        }
-        sb.Append($"<p style=\"font-size:18px;letter-spacing:1px\"><strong>{token}</strong></p>");
-        sb.Append($"<p>This code expires in {minutes} minutes.</p>");
-        sb.Append("<p>If you didn't request this, you can ignore this email — your password stays the same.</p>");
-        sb.Append("<p>KITA &middot; Gulayan sa Paaralan</p>");
-        sb.Append("</div>");
+        sb.Append("<!DOCTYPE html>");
+        sb.Append("<html lang=\"en\">");
+        sb.Append("<head>");
+        sb.Append("<meta charset=\"utf-8\">");
+        sb.Append("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">");
+        sb.Append($"<title>{System.Net.WebUtility.HtmlEncode(title)}</title>");
+        sb.Append("</head>");
+        sb.Append("<body style=\"margin:0;padding:0;background-color:#F6F4F1;\">");
+        // Hidden preheader text shown in the inbox preview line.
+        sb.Append($"<div style=\"display:none;max-height:0;overflow:hidden;mso-hide:all;\">{System.Net.WebUtility.HtmlEncode(preheader)}</div>");
+        sb.Append("<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"background-color:#F6F4F1;\">");
+        sb.Append("<tr><td align=\"center\" style=\"padding:48px 20px;\">");
+        // Card.
+        sb.Append("<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"max-width:520px;width:100%;background-color:#ffffff;border:1px solid #EAE4DA;border-radius:16px;\">");
+        // Wordmark.
+        sb.Append("<tr><td align=\"center\" style=\"padding:40px 40px 0 40px;\">");
+        sb.Append($"<span style=\"font-family:{EmailFont};font-size:14px;font-weight:700;letter-spacing:3px;color:#1E5B3A;\">KITA</span>");
+        sb.Append("</td></tr>");
+        // Content.
+        sb.Append("<tr><td style=\"padding:32px 40px 44px 40px;\">");
+        sb.Append(content);
+        sb.Append("</td></tr>");
+        sb.Append("</table>");
+        // Footer.
+        sb.Append("<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"max-width:520px;width:100%;\">");
+        sb.Append("<tr><td align=\"center\" style=\"padding:22px 20px 0 20px;\">");
+        sb.Append($"<span style=\"font-family:{EmailFont};font-size:12px;letter-spacing:0.5px;color:#9A8D7C;\">KITA &middot; Gulayan sa Paaralan</span>");
+        sb.Append("</td></tr>");
+        sb.Append("</table>");
+        sb.Append("</td></tr>");
+        sb.Append("</table>");
+        sb.Append("</body>");
+        sb.Append("</html>");
         return sb.ToString();
     }
 
-    /// <summary>Beautiful HTML security notification sent after a password change.</summary>
+    /// <summary>Password-reset email. One clear action: the reset button.</summary>
+    private static string BuildResetEmailHtml(string email, string? link, int minutes)
+    {
+        var content = new StringBuilder();
+        content.Append($"<h1 style=\"margin:0 0 14px 0;font-family:{EmailFont};font-size:24px;line-height:1.3;font-weight:700;color:#2B2118;\">Reset your password</h1>");
+        content.Append($"<p style=\"margin:0 0 30px 0;font-family:{EmailFont};font-size:15px;line-height:1.65;color:#5C5245;\">We received a request to reset the password for <strong style=\"color:#2B2118;\">{System.Net.WebUtility.HtmlEncode(email)}</strong>.</p>");
+        if (link is not null)
+        {
+            content.Append("<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"margin:0 0 30px 0;\">");
+            content.Append("<tr><td align=\"center\" style=\"background-color:#1E5B3A;border-radius:10px;\">");
+            content.Append($"<a href=\"{link}\" style=\"display:inline-block;padding:14px 34px;font-family:{EmailFont};font-size:15px;font-weight:600;color:#ffffff;text-decoration:none;\">Reset your password</a>");
+            content.Append("</td></tr>");
+            content.Append("</table>");
+        }
+        content.Append($"<p style=\"margin:0 0 6px 0;font-family:{EmailFont};font-size:13px;line-height:1.6;color:#9A8D7C;\">This link expires in {minutes} minutes.</p>");
+        content.Append($"<p style=\"margin:0;font-family:{EmailFont};font-size:13px;line-height:1.6;color:#9A8D7C;\">If you didn't request this, you can ignore this email — your password stays the same.</p>");
+        return BuildEmailShell("Reset your KITA password", $"Reset the password for {email}. This link expires in {minutes} minutes.", content.ToString());
+    }
+
+    /// <summary>Security notification sent after a password change.</summary>
     private static string BuildPasswordChangedEmailHtml(string email, DateTimeOffset changedAt)
     {
         var formattedTime = changedAt.ToString("MMMM d, yyyy 'at' h:mm tt",
             System.Globalization.CultureInfo.InvariantCulture) + " UTC";
 
-        var sb = new StringBuilder();
-        sb.Append("<!DOCTYPE html>");
-        sb.Append("<html lang=\"en\">");
-        sb.Append("<head>");
-        sb.Append("<meta charset=\"UTF-8\">");
-        sb.Append("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">");
-        sb.Append("<title>Your KITA password was changed</title>");
-        sb.Append("</head>");
-        sb.Append("<body style=\"margin:0;padding:0;background:#F4F0E8;font-family:'Segoe UI',Roboto,Helvetica,Arial,sans-serif\">");
-        sb.Append("<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"background:#F4F0E8;padding:40px 0\">");
-        sb.Append("<tr><td align=\"center\">");
-        sb.Append("<table role=\"presentation\" width=\"600\" cellpadding=\"0\" cellspacing=\"0\" style=\"max-width:600px;width:100%;background:#ffffff;border-radius:14px;overflow:hidden;box-shadow:0 6px 30px rgba(0,0,0,0.07)\">");
-
-        // Header
-        sb.Append("<tr><td align=\"center\" style=\"background:#1E5B3A;padding:32px 24px\">");
-        sb.Append("<h1 style=\"margin:0;color:#ffffff;font-size:26px;font-weight:800;letter-spacing:0.5px\">KITA</h1>");
-        sb.Append("<p style=\"margin:6px 0 0;color:#D9EAD7;font-size:13px;letter-spacing:1px\">Gulayan sa Paaralan · School Garden Ledger</p>");
-        sb.Append("</td></tr>");
-
-        // Body
-        sb.Append("<tr><td style=\"padding:36px 30px;color:#2B2118\">");
-        sb.Append("<p style=\"margin:0 0 14px;font-size:17px;color:#1E5B3A;font-weight:700\">Your password was changed</p>");
-        sb.Append($"<p style=\"margin:0 0 22px;font-size:15px;line-height:1.7\">Hi,</p>");
-        sb.Append($"<p style=\"margin:0 0 26px;font-size:15px;line-height:1.7\">The password for your account <strong style=\"color:#1E5B3A\">{System.Net.WebUtility.HtmlEncode(email)}</strong> was successfully updated on <strong>{formattedTime}</strong>.</p>");
-
-        // Security notice box
-        sb.Append("<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"background:#F0F7EE;border:1px solid #D9EAD7;border-radius:10px;margin-bottom:28px\">");
-        sb.Append("<tr><td style=\"padding:20px 24px\">");
-        sb.Append("<p style=\"margin:0 0 10px;font-size:12px;color:#1E5B3A;font-weight:800;text-transform:uppercase;letter-spacing:0.8px\">Security notice</p>");
-        sb.Append("<p style=\"margin:0;font-size:14px;color:#2B2118;line-height:1.6\">If you made this change, no further action is needed. Your account is secure.</p>");
-        sb.Append("</td></tr>");
-        sb.Append("</table>");
-
-        // If not you section
-        sb.Append("<p style=\"margin:0 0 10px;font-size:15px;color:#2B2118\">If <strong>you did not change your password</strong>, please secure your account immediately:</p>");
-        sb.Append("<ol style=\"margin:10px 0 28px;padding-left:22px;color:#2B2118;font-size:14px;line-height:1.8\">");
-        sb.Append("<li style=\"margin-bottom:6px\">Log in to KITA and change your password again.</li>");
-        sb.Append("<li style=\"margin-bottom:6px\">If you cannot log in, contact your school administrator right away.</li>");
-        sb.Append("</ol>");
-
-        sb.Append("<p style=\"margin:0;font-size:13px;color:#8A7A66\">This is an automated security notification from KITA. Please do not reply to this email.</p>");
-        sb.Append("</td></tr>");
-
-        // Footer
-        sb.Append("<tr><td align=\"center\" style=\"padding:26px 24px;color:#8A7A66;font-size:11px;letter-spacing:0.8px;border-top:1px solid #E8E0D2\">");
-        sb.Append("KITA &middot; Gulayan sa Paaralan<br>");
-        sb.Append("School Garden &amp; GPP Ledger");
-        sb.Append("</td></tr>");
-
-        sb.Append("</table></td></tr></table>");
-        sb.Append("</body></html>");
-
-        return sb.ToString();
+        var content = new StringBuilder();
+        content.Append($"<h1 style=\"margin:0 0 14px 0;font-family:{EmailFont};font-size:24px;line-height:1.3;font-weight:700;color:#2B2118;\">Your password was changed</h1>");
+        content.Append($"<p style=\"margin:0 0 24px 0;font-family:{EmailFont};font-size:15px;line-height:1.65;color:#5C5245;\">The password for <strong style=\"color:#2B2118;\">{System.Net.WebUtility.HtmlEncode(email)}</strong> was updated on <strong style=\"color:#2B2118;\">{formattedTime}</strong>. If this was you, no further action is needed.</p>");
+        content.Append($"<p style=\"margin:0 0 20px 0;font-family:{EmailFont};font-size:14px;line-height:1.6;color:#5C5245;\">If you didn't make this change, reset your password right away or contact your school administrator.</p>");
+        content.Append($"<p style=\"margin:0;font-family:{EmailFont};font-size:12px;line-height:1.6;color:#9A8D7C;\">This is an automated security notification. Please do not reply to this email.</p>");
+        return BuildEmailShell("Your KITA password was changed", $"The password for {email} was updated on {formattedTime}.", content.ToString());
     }
 }
