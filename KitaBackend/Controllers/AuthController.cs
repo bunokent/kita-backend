@@ -304,6 +304,10 @@ public class AuthController(
     // Shared email typography. A system stack keeps every mail client consistent.
     private const string EmailFont = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif";
 
+    // Brand mark served from the frontend. Referenced by absolute URL because email
+    // clients cannot load bundled or relative assets.
+    private const string KitaLogoUrl = "https://kita.bunokent.site/kita-logo.svg";
+
     /// <summary>
     /// Minimal, premium email shell: a soft paper background, one white card, a single
     /// green accent, and generous space. Shared by every KITA transactional email.
@@ -325,8 +329,10 @@ public class AuthController(
         sb.Append("<tr><td align=\"center\" style=\"padding:48px 20px;\">");
         // Card.
         sb.Append("<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"max-width:520px;width:100%;background-color:#ffffff;border:1px solid #EAE4DA;border-radius:16px;\">");
-        // Wordmark.
+        // Brand mark: logo icon above the wordmark. Some clients (Gmail) block SVG, so
+        // the KITA wordmark below acts as the fallback when the icon cannot render.
         sb.Append("<tr><td align=\"center\" style=\"padding:40px 40px 0 40px;\">");
+        sb.Append($"<img src=\"{KitaLogoUrl}\" alt=\"KITA\" width=\"60\" height=\"60\" style=\"display:block;margin:0 auto 12px auto;border:0;outline:none;text-decoration:none;-ms-interpolation-mode:bicubic;\">");
         sb.Append($"<span style=\"font-family:{EmailFont};font-size:14px;font-weight:700;letter-spacing:3px;color:#1E5B3A;\">KITA</span>");
         sb.Append("</td></tr>");
         // Content.
