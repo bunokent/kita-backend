@@ -13,6 +13,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<OtherIncome> OtherIncomes => Set<OtherIncome>();
     public DbSet<Expense> Expenses => Set<Expense>();
     public DbSet<Planting> Plantings => Set<Planting>();
+    public DbSet<PlantingStatusHistory> PlantingStatusHistories => Set<PlantingStatusHistory>();
+    public DbSet<PlantingAllocation> PlantingAllocations => Set<PlantingAllocation>();
 
     protected override void OnModelCreating(ModelBuilder mb)
     {
@@ -92,6 +94,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
         {
             e.Property(x => x.Location).HasMaxLength(100);
             e.Property(x => x.Quantity).HasPrecision(10, 2);
+            e.Property(x => x.Unit).HasMaxLength(10);
             e.Property(x => x.Status).HasMaxLength(20).IsRequired();
             e.ToTable(t => t.HasCheckConstraint(
                 "ck_plantings_status",
@@ -100,7 +103,30 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.Property(x => x.UpdatedAt).HasDefaultValueSql("now()");
             e.HasOne<SchoolYear>().WithMany().HasForeignKey(x => x.SchoolYearId);
             e.HasOne(x => x.Vegetable).WithMany().HasForeignKey(x => x.VegetableId);
-            e.HasOne(x => x.Unit).WithMany().HasForeignKey(x => x.UnitId);
+        });
+
+        mb.Entity<PlantingStatusHistory>(e =>
+        {
+            e.Property(x => x.Status).HasMaxLength(20).IsRequired();
+            e.Property(x => x.Quantity).HasPrecision(10, 2);
+            e.Property(x => x.Unit).HasMaxLength(10);
+            e.Property(x => x.Notes).HasMaxLength(2000);
+            e.Property(x => x.ChangedAt).HasDefaultValueSql("now()");
+            e.HasOne(x => x.Planting).WithMany().HasForeignKey(x => x.PlantingId);
+            e.HasIndex(x => new { x.PlantingId, x.ChangedAt });
+        });
+
+        mb.Entity<PlantingAllocation>(e =>
+        {
+            e.Property(x => x.Status).HasMaxLength(20).IsRequired();
+            e.Property(x => x.Quantity).HasPrecision(10, 2);
+            e.Property(x => x.UpdatedAt).HasDefaultValueSql("now()");
+            e.ToTable(t => t.HasCheckConstraint(
+                "ck_planting_allocations_status",
+                "status IN ('planted','growing','harvesting','finished','failed')"));
+            e.HasOne(x => x.Planting).WithMany().HasForeignKey(x => x.PlantingId);
+            // One row per (planting, status): quantities merge when moved.
+            e.HasIndex(x => new { x.PlantingId, x.Status }).IsUnique();
         });
     }
 }

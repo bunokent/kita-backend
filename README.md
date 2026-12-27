@@ -26,7 +26,7 @@ KITA is an independent personal project, not an official government or Departmen
 
 ## Responsibilities
 
-- Provides authenticated endpoints for school years, lookups, vegetable sales, other income, expenses, and planting records.
+- Provides authenticated endpoints for school years, lookups, vegetable sales, other income, expenses, and planting records with quantity-per-status tracking. A planting holds allocations per stage (e.g. 10 plots planted can move 5 to growing and 5 to failed in one call via `POST /plantings/{id}/move`). Status moves forward only (planted → growing → harvesting → finished); failed is allowed at any stage, and finished/failed are terminal. Planting quantities use "pc" (piece) or "plot" units, separate from the sales unit table. Every move is logged in the status history with the quantity at that stage.
 - Manages the vegetable reference list, including times planted and date created; vegetables already used in sales or plantings are protected from deletion.
 - Produces dashboard and school-year reports for the frontend.
 - Persists ledger data in PostgreSQL through Entity Framework Core migrations.

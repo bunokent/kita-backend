@@ -23,10 +23,11 @@ public class Planting
     /// <summary>Like 'Plot 3' or 'Trellis A'. Optional.</summary>
     public string? Location { get; set; }
 
-    /// <summary>Seedlings or seeds used. Optional.</summary>
+    /// <summary>Current quantity of plants (pieces or plots). Optional.</summary>
     public decimal? Quantity { get; set; }
 
-    public long? UnitId { get; set; }
+    /// <summary>Unit for the planting quantity: "pc" (piece) or "plot".</summary>
+    public string? Unit { get; set; }
 
     public DateOnly? ExpectedHarvestOn { get; set; }
 
@@ -39,6 +40,4 @@ public class Planting
     public DateTimeOffset UpdatedAt { get; set; }
 
     public Vegetable Vegetable { get; set; } = null!;
-
-    public Unit? Unit { get; set; }
 }

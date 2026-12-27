@@ -161,9 +161,10 @@ namespace KitaBackend.Migrations
                         .HasColumnType("character varying(20)")
                         .HasColumnName("status");
 
-                    b.Property<long?>("UnitId")
-                        .HasColumnType("bigint")
-                        .HasColumnName("unit_id");
+                    b.Property<string>("Unit")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("unit");
 
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .ValueGeneratedOnAdd()
@@ -181,9 +182,6 @@ namespace KitaBackend.Migrations
                     b.HasIndex("SchoolYearId")
                         .HasDatabaseName("ix_plantings_school_year_id");
 
-                    b.HasIndex("UnitId")
-                        .HasDatabaseName("ix_plantings_unit_id");
-
                     b.HasIndex("VegetableId")
                         .HasDatabaseName("ix_plantings_vegetable_id");
 
@@ -191,6 +189,98 @@ namespace KitaBackend.Migrations
                         {
                             t.HasCheckConstraint("ck_plantings_status", "status IN ('planted','growing','harvesting','finished','failed')");
                         });
+                });
+
+            modelBuilder.Entity("KitaBackend.Models.PlantingAllocation", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<long>("PlantingId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("planting_id");
+
+                    b.Property<decimal>("Quantity")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("quantity");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("status");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.HasKey("Id")
+                        .HasName("pk_planting_allocations");
+
+                    b.HasIndex("PlantingId", "Status")
+                        .IsUnique()
+                        .HasDatabaseName("ix_planting_allocations_planting_id_status");
+
+                    b.ToTable("planting_allocations", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_planting_allocations_status", "status IN ('planted','growing','harvesting','finished','failed')");
+                        });
+                });
+
+            modelBuilder.Entity("KitaBackend.Models.PlantingStatusHistory", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTimeOffset>("ChangedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("changed_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("notes");
+
+                    b.Property<long>("PlantingId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("planting_id");
+
+                    b.Property<decimal?>("Quantity")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("quantity");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("status");
+
+                    b.Property<string>("Unit")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("unit");
+
+                    b.HasKey("Id")
+                        .HasName("pk_planting_status_histories");
+
+                    b.HasIndex("PlantingId", "ChangedAt")
+                        .HasDatabaseName("ix_planting_status_histories_planting_id_changed_at");
+
+                    b.ToTable("planting_status_histories", (string)null);
                 });
 
             modelBuilder.Entity("KitaBackend.Models.SchoolYear", b =>
@@ -466,11 +556,6 @@ namespace KitaBackend.Migrations
                         .IsRequired()
                         .HasConstraintName("fk_plantings_school_years_school_year_id");
 
-                    b.HasOne("KitaBackend.Models.Unit", "Unit")
-                        .WithMany()
-                        .HasForeignKey("UnitId")
-                        .HasConstraintName("fk_plantings_units_unit_id");
-
                     b.HasOne("KitaBackend.Models.Vegetable", "Vegetable")
                         .WithMany()
                         .HasForeignKey("VegetableId")
@@ -478,9 +563,31 @@ namespace KitaBackend.Migrations
                         .IsRequired()
                         .HasConstraintName("fk_plantings_vegetables_vegetable_id");
 
-                    b.Navigation("Unit");
-
                     b.Navigation("Vegetable");
+                });
+
+            modelBuilder.Entity("KitaBackend.Models.PlantingAllocation", b =>
+                {
+                    b.HasOne("KitaBackend.Models.Planting", "Planting")
+                        .WithMany()
+                        .HasForeignKey("PlantingId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_planting_allocations_plantings_planting_id");
+
+                    b.Navigation("Planting");
+                });
+
+            modelBuilder.Entity("KitaBackend.Models.PlantingStatusHistory", b =>
+                {
+                    b.HasOne("KitaBackend.Models.Planting", "Planting")
+                        .WithMany()
+                        .HasForeignKey("PlantingId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_planting_status_histories_plantings_planting_id");
+
+                    b.Navigation("Planting");
                 });
 
             modelBuilder.Entity("KitaBackend.Models.VegetableSale", b =>
