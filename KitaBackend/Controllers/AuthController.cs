@@ -216,8 +216,97 @@ public class AuthController(
         return Ok(new MeResponse(user.Email, user.Role, user.DisplayName));
     }
 
-    /// <summary>Change the signed-in user's password. Requires the current password.</summary>
-    [HttpPut("password")]
+    /// <summary>
+    /// Step 1 of the password-change flow: emails a 6-digit verification code to the
+    /// signed-in user's address. The code must be verified before a new password
+    /// can be set.
+    /// </summary>
+    [HttpPost("password/request-otp")]
+    [Authorize]
+    public async Task<IActionResult> RequestPasswordOtp()
+    {
+        var user = await CurrentUserAsync(track: true);
+        if (user is null)
+        {
+            return Unauthorized();
+        }
+
+        var code = GenerateSixDigitCode();
+        var minutes = config.GetValue("Auth:PasswordChangeOtpMinutes", 10);
+        user.PasswordChangeTokenHash = HashToken(code);
+        user.PasswordChangeTokenExpiresAt = DateTimeOffset.UtcNow.AddMinutes(minutes);
+        await db.SaveChangesAsync();
+
+        try
+        {
+            await emailSender.SendAsync(
+                user.Email,
+                "Your KITA password change code",
+                BuildPasswordChangeOtpEmailHtml(user.Email, code, minutes),
+                BuildPasswordChangeOtpEmailText(user.Email, code, minutes));
+        }
+        catch
+        {
+            // Never surface send failures to the caller; the error is logged by BrevoEmailSender.
+        }
+
+        return Ok(new { message = "If the account is active, a verification code is on its way." });
+    }
+
+    /// <summary>
+    /// Step 2: verifies the emailed code. On success the code is exchanged for a
+    /// short-lived change grant that authorizes setting the new password.
+    /// </summary>
+    [HttpPost("password/verify-otp")]
+    [Authorize]
+    public async Task<IActionResult> VerifyPasswordOtp(VerifyPasswordOtpRequest request)
+    {
+        var user = await CurrentUserAsync(track: true);
+        if (user is null)
+        {
+            return Unauthorized();
+        }
+
+        if (string.IsNullOrWhiteSpace(request.Code) || user.PasswordChangeTokenHash is null)
+        {
+            return ValidationProblem(new ValidationProblemDetails(
+                new Dictionary<string, string[]> { ["code"] = ["Enter the 6-digit code from your email."] })
+            {
+                Title = "Some values are invalid.",
+            });
+        }
+
+        var codeHash = HashToken(request.Code.Trim());
+        if (!CryptographicOperations.FixedTimeEquals(
+                Convert.FromBase64String(user.PasswordChangeTokenHash),
+                Convert.FromBase64String(codeHash))
+            || user.PasswordChangeTokenExpiresAt is null
+            || user.PasswordChangeTokenExpiresAt < DateTimeOffset.UtcNow)
+        {
+            return ValidationProblem(new ValidationProblemDetails(
+                new Dictionary<string, string[]> { ["code"] = ["That code is invalid or has expired. Request a new one."] })
+            {
+                Title = "Some values are invalid.",
+            });
+        }
+
+        // Exchange the verified code for a short-lived change grant so the new
+        // password can be submitted in a separate step. The raw grant is returned
+        // once; only its hash is stored.
+        var grant = GenerateResetToken();
+        var grantMinutes = config.GetValue("Auth:PasswordChangeGrantMinutes", 5);
+        user.PasswordChangeTokenHash = HashToken(grant);
+        user.PasswordChangeTokenExpiresAt = DateTimeOffset.UtcNow.AddMinutes(grantMinutes);
+        await db.SaveChangesAsync();
+
+        return Ok(new PasswordChangeVerificationResponse(grant));
+    }
+
+    /// <summary>
+    /// Step 3: sets the new password, authorized by the change grant issued after
+    /// OTP verification. Sends the usual password-changed security notification.
+    /// </summary>
+    [HttpPost("password/change")]
     [Authorize]
     public async Task<IActionResult> ChangePassword(ChangePasswordRequest request)
     {
@@ -227,10 +316,24 @@ public class AuthController(
             return Unauthorized();
         }
 
-        if (!PasswordHasher.Verify(request.CurrentPassword, user.PasswordHash))
+        if (string.IsNullOrWhiteSpace(request.ChangeToken) || user.PasswordChangeTokenHash is null)
         {
             return ValidationProblem(new ValidationProblemDetails(
-                new Dictionary<string, string[]> { ["current_password"] = ["Current password is incorrect."] })
+                new Dictionary<string, string[]> { ["change_token"] = ["Verify the emailed code first."] })
+            {
+                Title = "Some values are invalid.",
+            });
+        }
+
+        var grantHash = HashToken(request.ChangeToken.Trim());
+        if (!CryptographicOperations.FixedTimeEquals(
+                Convert.FromBase64String(user.PasswordChangeTokenHash),
+                Convert.FromBase64String(grantHash))
+            || user.PasswordChangeTokenExpiresAt is null
+            || user.PasswordChangeTokenExpiresAt < DateTimeOffset.UtcNow)
+        {
+            return ValidationProblem(new ValidationProblemDetails(
+                new Dictionary<string, string[]> { ["change_token"] = ["Your verification expired. Request a new code."] })
             {
                 Title = "Some values are invalid.",
             });
@@ -246,9 +349,11 @@ public class AuthController(
         }
 
         user.PasswordHash = PasswordHasher.Hash(request.NewPassword);
-        // A password change invalidates any pending reset token.
+        // A password change invalidates pending reset and change tokens.
         user.PasswordResetTokenHash = null;
         user.PasswordResetTokenExpiresAt = null;
+        user.PasswordChangeTokenHash = null;
+        user.PasswordChangeTokenExpiresAt = null;
         await db.SaveChangesAsync();
 
         try
@@ -542,6 +647,53 @@ Enter this code to finish signing in to {email}.
 This code expires in {minutes} minutes.
 
 If you didn't try to sign in, you can ignore this email — your account stays secure.";
+    }
+
+    /// <summary>
+    /// Password-change verification email. Same premium shell and Gmail-friendly
+    /// continuous code block as the sign-in code email, with copy for the
+    /// password-change context.
+    /// </summary>
+    private static string BuildPasswordChangeOtpEmailHtml(string email, string code, int minutes)
+    {
+        var content = new StringBuilder();
+        content.Append($"<h1 style=\"margin:0 0 14px 0;font-family:{EmailFont};font-size:24px;line-height:1.3;font-weight:700;color:#2B2118;\">Your password change code</h1>");
+        content.Append($"<p style=\"margin:0 0 20px 0;font-family:{EmailFont};font-size:15px;line-height:1.65;color:#5C5245;\">Your verification code is:</p>");
+
+        // Single continuous, unspaced code block so Gmail can offer its copy button.
+        content.Append("<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"margin:0 0 24px 0;width:100%;\">");
+        content.Append("<tr><td align=\"center\">");
+        content.Append("<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"background-color:#F2F5EE;border:2px solid #1E5B3A;border-radius:14px;padding:24px 32px;\">");
+        content.Append("<tr><td align=\"center\">");
+        content.Append($"<span style=\"font-family:'Courier New',Courier,monospace;font-size:36px;font-weight:700;letter-spacing:8px;color:#1E5B3A;\">{code}</span>");
+        content.Append("</td></tr>");
+        content.Append("</table>");
+        content.Append("</td></tr>");
+        content.Append("</table>");
+
+        content.Append($"<p style=\"margin:0 0 20px 0;font-family:{EmailFont};font-size:14px;line-height:1.6;color:#5C5245;\">Enter this code to change the password for <strong style=\"color:#2B2118;\">{System.Net.WebUtility.HtmlEncode(email)}</strong>.</p>");
+
+        content.Append($"<p style=\"margin:0 0 6px 0;font-family:{EmailFont};font-size:13px;line-height:1.6;color:#9A8D7C;\">This code expires in {minutes} minutes.</p>");
+        content.Append($"<p style=\"margin:0;font-family:{EmailFont};font-size:13px;line-height:1.6;color:#9A8D7C;\">If you didn't request this, you can ignore this email. Your password stays the same.</p>");
+
+        return BuildEmailShell(
+            "Your password change code",
+            $"Your password change code is {code}. It expires in {minutes} minutes.",
+            content.ToString());
+    }
+
+    /// <summary>Plain-text version of the password-change email for Gmail OTP detection.</summary>
+    private static string BuildPasswordChangeOtpEmailText(string email, string code, int minutes)
+    {
+        return $@"Your password change code
+
+Your verification code is: {code}
+
+Enter this code to change the password for {email}.
+
+This code expires in {minutes} minutes.
+
+If you didn't request this, you can ignore this email. Your password stays the same.";
     }
 
     /// <summary>

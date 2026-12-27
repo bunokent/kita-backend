@@ -18,7 +18,17 @@ public record Verify2FARequest(string Email, string Code);
 
 public record MeResponse(string Email, string Role, string? DisplayName);
 
-public record ChangePasswordRequest(string CurrentPassword, string NewPassword);
+/// <summary>Body for <c>POST /auth/password/verify-otp</c>: the 6-digit email code.</summary>
+public record VerifyPasswordOtpRequest(string Code);
+
+/// <summary>
+/// Returned after the OTP verifies. <see cref="ChangeToken"/> is a short-lived grant
+/// (stored hashed on the user) that authorizes the password change that follows.
+/// </summary>
+public record PasswordChangeVerificationResponse(string ChangeToken);
+
+/// <summary>Body for <c>POST /auth/password/change</c>, authorized by the change token.</summary>
+public record ChangePasswordRequest(string ChangeToken, string NewPassword);
 
 public record ChangeDisplayNameRequest(string DisplayName);
 

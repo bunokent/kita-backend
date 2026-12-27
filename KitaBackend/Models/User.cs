@@ -20,6 +20,14 @@ public class User
 
     public DateTimeOffset? TwoFactorTokenExpiresAt { get; set; }
 
+    /// <summary>
+    /// SHA-256 hash of the pending password-change token: the 6-digit email OTP first,
+    /// then the short-lived change grant issued after the OTP is verified.
+    /// </summary>
+    public string? PasswordChangeTokenHash { get; set; }
+
+    public DateTimeOffset? PasswordChangeTokenExpiresAt { get; set; }
+
     /// <summary>Kept for later, not enforced yet.</summary>
     public string Role { get; set; } = "coordinator";
 

@@ -124,6 +124,8 @@ If the EF CLI is not installed, install it with `dotnet tool install --global do
 | `App:FrontendUrl` | No | Frontend base URL used to build password-reset links |
 | `Auth:ResetTokenMinutes` | No | Password-reset token lifetime; defaults to 60 minutes |
 | `Auth:TwoFactorTokenMinutes` | No | Two-factor sign-in token lifetime; defaults to 10 minutes |
+| `Auth:PasswordChangeOtpMinutes` | No | Password-change email code lifetime; defaults to 10 minutes |
+| `Auth:PasswordChangeGrantMinutes` | No | Lifetime of the change grant issued after OTP verification; defaults to 5 minutes |
 | `Brevo:ApiKey` | For transactional email | Brevo API key from Brevo → SMTP & API → API Keys. Supply by environment variable, never in `appsettings.json` |
 | `Brevo:FromEmail` | For transactional email | Verified sender email in Brevo (Senders & domains) |
 | `Brevo:FromName` | For transactional email | Sender name shown in the email; defaults to `KITA GPP` |

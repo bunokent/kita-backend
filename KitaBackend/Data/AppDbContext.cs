@@ -50,6 +50,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.Property(x => x.PasswordHash).HasMaxLength(255).IsRequired();
             e.Property(x => x.PasswordResetTokenHash).HasMaxLength(255);
             e.Property(x => x.TwoFactorTokenHash).HasMaxLength(255);
+            e.Property(x => x.PasswordChangeTokenHash).HasMaxLength(255);
             e.Property(x => x.DisplayName).HasMaxLength(100);
             e.Property(x => x.Role).HasMaxLength(20).IsRequired();
             e.Property(x => x.CreatedAt).HasDefaultValueSql("now()");
