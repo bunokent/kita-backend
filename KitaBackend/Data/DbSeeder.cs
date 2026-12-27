@@ -80,6 +80,45 @@ public static class DbSeeder
             }
         }
 
+        if (!await db.Signatures.AnyAsync())
+        {
+            // Carry the appsettings Report names into the Signatures tab so the
+            // exports have blocks to print from the first run. Edit them there.
+            var seeded = new List<Signature>();
+            var report = config.GetSection("Report");
+
+            var preparedName = report["PreparedBy:Name"]?.Trim();
+            if (!string.IsNullOrWhiteSpace(preparedName))
+            {
+                seeded.Add(new Signature
+                {
+                    Name = preparedName!,
+                    Position = report["PreparedBy:Title"]?.Trim() ?? "",
+                    Label = "Prepared by",
+                });
+            }
+
+            foreach (var approved in report.GetSection("ApprovedBy").GetChildren())
+            {
+                var name = approved["Name"]?.Trim();
+                if (!string.IsNullOrWhiteSpace(name))
+                {
+                    seeded.Add(new Signature
+                    {
+                        Name = name!,
+                        Position = approved["Title"]?.Trim() ?? "",
+                        Label = "Approved by",
+                    });
+                }
+            }
+
+            if (seeded.Count > 0)
+            {
+                db.Signatures.AddRange(seeded);
+                logger.LogInformation("Seeded {Count} report signatures from the Report config.", seeded.Count);
+            }
+        }
+
         await db.SaveChangesAsync();
     }
 }

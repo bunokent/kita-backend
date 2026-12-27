@@ -15,6 +15,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<Planting> Plantings => Set<Planting>();
     public DbSet<PlantingStatusHistory> PlantingStatusHistories => Set<PlantingStatusHistory>();
     public DbSet<PlantingAllocation> PlantingAllocations => Set<PlantingAllocation>();
+    public DbSet<Signature> Signatures => Set<Signature>();
 
     protected override void OnModelCreating(ModelBuilder mb)
     {
@@ -128,6 +129,14 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.HasOne(x => x.Planting).WithMany().HasForeignKey(x => x.PlantingId);
             // One row per (planting, status): quantities merge when moved.
             e.HasIndex(x => new { x.PlantingId, x.Status }).IsUnique();
+        });
+
+        mb.Entity<Signature>(e =>
+        {
+            e.Property(x => x.Name).HasMaxLength(100).IsRequired();
+            e.Property(x => x.Position).HasMaxLength(100).IsRequired();
+            e.Property(x => x.Label).HasMaxLength(50).IsRequired();
+            e.Property(x => x.CreatedAt).HasDefaultValueSql("now()");
         });
     }
 }

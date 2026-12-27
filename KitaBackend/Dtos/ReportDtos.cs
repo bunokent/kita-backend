@@ -2,6 +2,10 @@ namespace KitaBackend.Dtos;
 
 public record PersonDto(string Name, string Title);
 
+/// <summary>One signature block exactly as the Signatures tab stores it, in print
+/// order. The label is the text above the line, e.g. "Prepared by".</summary>
+public record SignatureEntryDto(string Label, string Name, string Position);
+
 public record SummaryRowDto(DateOnly? Date, string Particulars, decimal? Income, decimal? Expense);
 
 public record SummaryReportDto(
@@ -11,7 +15,9 @@ public record SummaryReportDto(
     decimal TotalExpense,
     decimal CashBalance,
     PersonDto PreparedBy,
-    List<PersonDto> ApprovedBy);
+    List<PersonDto> ApprovedBy,
+    // Set by the controller from the Signatures table; the builder leaves it null.
+    List<SignatureEntryDto>? Signatures = null);
 
 public record MonthlyIncomeRowDto(string Month, string Label, decimal Total);
 

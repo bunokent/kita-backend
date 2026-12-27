@@ -36,12 +36,49 @@ public class ReportsController(AppDbContext db, IConfiguration config) : Control
             .Select(e => new ReportBuilder.ExpenseInput(e.ExpenseDate, e.Particulars, e.Amount))
             .ToListAsync();
 
-        var signatures = Signatures();
+        // The Signatures tab is the source of truth for the printed blocks; the
+        // appsettings Report section is only the fallback while the table is empty.
+        var signatureRows = await db.Signatures.AsNoTracking()
+            .OrderBy(s => s.Id)
+            .ToListAsync();
+        var config = Signatures();
+
+        List<SignatureEntryDto> entries;
+        PersonDto preparedBy;
+        List<PersonDto> approvedBy;
+
+        if (signatureRows.Count > 0)
+        {
+            entries = [.. signatureRows.Select(s => new SignatureEntryDto(s.Label, s.Name, s.Position))];
+            var prepared = signatureRows.FirstOrDefault(s =>
+                s.Label.StartsWith("prepared", StringComparison.OrdinalIgnoreCase));
+            preparedBy = prepared is not null
+                ? new PersonDto(prepared.Name, prepared.Position)
+                : config.PreparedBy;
+            approvedBy = [.. signatureRows
+                .Where(s => s.Label.StartsWith("approved", StringComparison.OrdinalIgnoreCase))
+                .Select(s => new PersonDto(s.Name, s.Position))];
+        }
+        else
+        {
+            preparedBy = config.PreparedBy;
+            approvedBy = config.ApprovedBy;
+            entries = [];
+            if (!string.IsNullOrWhiteSpace(config.PreparedBy.Name))
+            {
+                entries.Add(new SignatureEntryDto("Prepared by", config.PreparedBy.Name, config.PreparedBy.Title));
+            }
+            foreach (var approved in config.ApprovedBy)
+            {
+                entries.Add(new SignatureEntryDto("Approved by", approved.Name, approved.Title));
+            }
+        }
+
         var report = ReportBuilder.BuildSummary(
             year.Label, year.BeginningBalance, otherIncomes, sales, expenses,
-            signatures.PreparedBy, signatures.ApprovedBy);
+            preparedBy, approvedBy);
 
-        return Ok(report);
+        return Ok(report with { Signatures = entries });
     }
 
     /// <summary>The Word 'Month / Income' table, June to May with zero months included.</summary>
