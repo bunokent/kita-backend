@@ -8,7 +8,7 @@ namespace KitaBackend.Services;
 /// <summary>Sends transactional email through the Brevo API. Used for password-reset messages.</summary>
 public interface IEmailSender
 {
-    Task SendAsync(string to, string subject, string htmlBody, CancellationToken cancellationToken = default);
+    Task SendAsync(string to, string subject, string htmlBody, string? textBody = null, CancellationToken cancellationToken = default);
 }
 
 /// <summary>
@@ -22,7 +22,7 @@ public class BrevoEmailSender(IConfiguration config, ILogger<BrevoEmailSender> l
 {
     private const string BrevoApiUrl = "https://api.brevo.com/v3/smtp/email";
 
-    public async Task SendAsync(string to, string subject, string htmlBody, CancellationToken cancellationToken = default)
+    public async Task SendAsync(string to, string subject, string htmlBody, string? textBody = null, CancellationToken cancellationToken = default)
     {
         var apiKey = config["Brevo:ApiKey"];
         var fromEmail = config["Brevo:FromEmail"];
@@ -42,13 +42,19 @@ public class BrevoEmailSender(IConfiguration config, ILogger<BrevoEmailSender> l
             return;
         }
 
-        var payload = new
+        var payload = new Dictionary<string, object>
         {
-            sender = new { name = fromName, email = fromEmail },
-            to = new[] { new { email = to } },
-            subject,
-            htmlContent = htmlBody
+            ["sender"] = new { name = fromName, email = fromEmail },
+            ["to"] = new[] { new { email = to } },
+            ["subject"] = subject,
+            ["htmlContent"] = htmlBody
         };
+
+        // Include plain-text version for better deliverability and Gmail OTP detection.
+        if (!string.IsNullOrWhiteSpace(textBody))
+        {
+            payload["textContent"] = textBody;
+        }
 
         var json = JsonSerializer.Serialize(payload);
         using var content = new StringContent(json, Encoding.UTF8, "application/json");

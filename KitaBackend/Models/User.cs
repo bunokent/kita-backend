@@ -15,6 +15,11 @@ public class User
 
     public DateTimeOffset? PasswordResetTokenExpiresAt { get; set; }
 
+    /// <summary>SHA-256 hash of the pending two-factor authentication token, if any.</summary>
+    public string? TwoFactorTokenHash { get; set; }
+
+    public DateTimeOffset? TwoFactorTokenExpiresAt { get; set; }
+
     /// <summary>Kept for later, not enforced yet.</summary>
     public string Role { get; set; } = "coordinator";
 

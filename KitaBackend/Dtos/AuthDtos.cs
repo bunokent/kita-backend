@@ -2,7 +2,19 @@ namespace KitaBackend.Dtos;
 
 public record LoginRequest(string Email, string Password);
 
-public record LoginResponse(string Token, string Email, string Role, DateTimeOffset ExpiresAt);
+/// <summary>
+/// Returned after a correct password. When <see cref="RequiresVerification"/> is true the
+/// client must collect the 6-digit email token and call <c>POST /auth/verify-2fa</c>.
+/// </summary>
+public record LoginResponse(
+    string? Token,
+    string Email,
+    string? Role,
+    DateTimeOffset? ExpiresAt,
+    bool RequiresVerification);
+
+/// <summary>Body for <c>POST /auth/verify-2fa</c>.</summary>
+public record Verify2FARequest(string Email, string Code);
 
 public record MeResponse(string Email, string Role, string? DisplayName);
 

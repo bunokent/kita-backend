@@ -320,6 +320,15 @@ namespace KitaBackend.Migrations
                         .HasColumnType("character varying(20)")
                         .HasColumnName("role");
 
+                    b.Property<DateTimeOffset?>("TwoFactorTokenExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("two_factor_token_expires_at");
+
+                    b.Property<string>("TwoFactorTokenHash")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("two_factor_token_hash");
+
                     b.HasKey("Id")
                         .HasName("pk_users");
 

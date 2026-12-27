@@ -19,7 +19,11 @@ public class AuthController(
     IConfiguration config,
     IEmailSender emailSender) : ControllerBase
 {
-    /// <summary>Sign in with email and password. One coordinator account; no registration.</summary>
+    /// <summary>
+    /// First step of sign-in: verifies the password, then emails a 6-digit two-factor token
+    /// instead of returning a JWT. The client must call <c>POST /auth/verify-2fa</c> with
+    /// that code to complete the login.
+    /// </summary>
     [HttpPost("login")]
     [AllowAnonymous]
     public async Task<IActionResult> Login(LoginRequest request)
@@ -45,6 +49,87 @@ public class AuthController(
             });
         }
 
+        // Generate a 6-digit numeric code and store its hash.
+        var code = GenerateSixDigitCode();
+        var minutes = config.GetValue("Auth:TwoFactorTokenMinutes", 10);
+        user.TwoFactorTokenHash = HashToken(code);
+        user.TwoFactorTokenExpiresAt = DateTimeOffset.UtcNow.AddMinutes(minutes);
+        await db.SaveChangesAsync();
+
+        try
+        {
+            await emailSender.SendAsync(
+                user.Email,
+                "Your verification code",
+                BuildTwoFactorEmailHtml(user.Email, code, minutes),
+                BuildTwoFactorEmailText(user.Email, code, minutes));
+        }
+        catch
+        {
+            // Never surface send failures; the error is logged by BrevoEmailSender.
+        }
+
+        return Ok(new LoginResponse(
+            Token: null,
+            Email: user.Email,
+            Role: null,
+            ExpiresAt: null,
+            RequiresVerification: true));
+    }
+
+    /// <summary>
+    /// Second step of sign-in: verifies the 6-digit email token and issues a JWT.
+    /// </summary>
+    [HttpPost("verify-2fa")]
+    [AllowAnonymous]
+    public async Task<IActionResult> Verify2FA(Verify2FARequest request)
+    {
+        if (string.IsNullOrWhiteSpace(request.Email) || string.IsNullOrWhiteSpace(request.Code))
+        {
+            return ValidationProblem(new ValidationProblemDetails(
+                new Dictionary<string, string[]> { ["code"] = ["Email and code are required."] })
+            {
+                Title = "Some values are invalid.",
+            });
+        }
+
+        var email = request.Email.Trim().ToLowerInvariant();
+        var user = await db.Users.SingleOrDefaultAsync(u => u.Email.ToLower() == email);
+
+        if (user is null || user.TwoFactorTokenHash is null)
+        {
+            return ValidationProblem(new ValidationProblemDetails(
+                new Dictionary<string, string[]> { ["code"] = ["That code is invalid or has expired. Request a new one."] })
+            {
+                Title = "Some values are invalid.",
+            });
+        }
+
+        var codeHash = HashToken(request.Code.Trim());
+        if (!CryptographicOperations.FixedTimeEquals(
+                Convert.FromBase64String(user.TwoFactorTokenHash),
+                Convert.FromBase64String(codeHash)))
+        {
+            return ValidationProblem(new ValidationProblemDetails(
+                new Dictionary<string, string[]> { ["code"] = ["That code is invalid or has expired. Request a new one."] })
+            {
+                Title = "Some values are invalid.",
+            });
+        }
+
+        if (user.TwoFactorTokenExpiresAt is null || user.TwoFactorTokenExpiresAt < DateTimeOffset.UtcNow)
+        {
+            return ValidationProblem(new ValidationProblemDetails(
+                new Dictionary<string, string[]> { ["code"] = ["That code is invalid or has expired. Request a new one."] })
+            {
+                Title = "Some values are invalid.",
+            });
+        }
+
+        // Clear the token so it cannot be reused.
+        user.TwoFactorTokenHash = null;
+        user.TwoFactorTokenExpiresAt = null;
+
         var key = config["Jwt:Key"]
             ?? throw new InvalidOperationException("Jwt:Key is not configured.");
         var issuer = config["Jwt:Issuer"] ?? "kita";
@@ -60,7 +145,7 @@ public class AuthController(
             new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
         };
 
-        var token = new JwtSecurityToken(
+        var jwt = new JwtSecurityToken(
             issuer: issuer,
             audience: audience,
             claims: claims,
@@ -69,11 +154,28 @@ public class AuthController(
                 new SymmetricSecurityKey(Encoding.UTF8.GetBytes(key)),
                 SecurityAlgorithms.HmacSha256));
 
+        await db.SaveChangesAsync();
+
+        // Send a security notification email with login details.
+        try
+        {
+            var loginInfo = ExtractLoginInfo(HttpContext);
+            await emailSender.SendAsync(
+                user.Email,
+                "New sign-in to your KITA account",
+                BuildSecurityLoginEmailHtml(user.Email, loginInfo));
+        }
+        catch
+        {
+            // Never surface email failures; the error is logged by BrevoEmailSender.
+        }
+
         return Ok(new LoginResponse(
-            new JwtSecurityTokenHandler().WriteToken(token),
+            new JwtSecurityTokenHandler().WriteToken(jwt),
             user.Email,
             user.Role,
-            expires));
+            expires,
+            RequiresVerification: false));
     }
 
     [HttpGet("me")]
@@ -285,6 +387,12 @@ public class AuthController(
             .Replace('+', '-').Replace('/', '_').TrimEnd('=');
     }
 
+    /// <summary>Generates a cryptographically random 6-digit numeric code (000000–999999).</summary>
+    private static string GenerateSixDigitCode()
+    {
+        return RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6");
+    }
+
     private static string HashToken(string token)
     {
         return Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
@@ -384,5 +492,252 @@ public class AuthController(
         content.Append($"<p style=\"margin:0 0 20px 0;font-family:{EmailFont};font-size:14px;line-height:1.6;color:#5C5245;\">If you didn't make this change, reset your password right away or contact your school administrator.</p>");
         content.Append($"<p style=\"margin:0;font-family:{EmailFont};font-size:12px;line-height:1.6;color:#9A8D7C;\">This is an automated security notification. Please do not reply to this email.</p>");
         return BuildEmailShell("Your KITA password was changed", $"The password for {email} was updated on {formattedTime}.", content.ToString());
+    }
+
+    /// <summary>
+    /// Two-factor sign-in email. Shows the 6-digit code in a prominent, selectable block
+    /// so the user can copy it easily. Styled to match the KITA premium email theme.
+    /// Optimized for Gmail's automatic OTP detection: code is continuous, isolated, and
+    /// formatted as a single unspaced block.
+    /// </summary>
+    private static string BuildTwoFactorEmailHtml(string email, string code, int minutes)
+    {
+        var content = new StringBuilder();
+        content.Append($"<h1 style=\"margin:0 0 14px 0;font-family:{EmailFont};font-size:24px;line-height:1.3;font-weight:700;color:#2B2118;\">Your sign-in code</h1>");
+        content.Append($"<p style=\"margin:0 0 20px 0;font-family:{EmailFont};font-size:15px;line-height:1.65;color:#5C5245;\">Your verification code is:</p>");
+
+        // The code display block: styled card with the 6 digits as a single continuous block.
+        // Gmail's heuristic looks for isolated, unspaced numeric codes to trigger the copy button.
+        content.Append("<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"margin:0 0 24px 0;width:100%;\">");
+        content.Append("<tr><td align=\"center\">");
+        content.Append("<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"background-color:#F2F5EE;border:2px solid #1E5B3A;border-radius:14px;padding:24px 32px;\">");
+        content.Append("<tr><td align=\"center\">");
+        // Single continuous block with no spaces or splits between digits.
+        content.Append($"<span style=\"font-family:'Courier New',Courier,monospace;font-size:36px;font-weight:700;letter-spacing:8px;color:#1E5B3A;\">{code}</span>");
+        content.Append("</td></tr>");
+        content.Append("</table>");
+        content.Append("</td></tr>");
+        content.Append("</table>");
+
+        content.Append($"<p style=\"margin:0 0 20px 0;font-family:{EmailFont};font-size:14px;line-height:1.6;color:#5C5245;\">Enter this code to finish signing in to <strong style=\"color:#2B2118;\">{System.Net.WebUtility.HtmlEncode(email)}</strong>.</p>");
+
+        content.Append($"<p style=\"margin:0 0 6px 0;font-family:{EmailFont};font-size:13px;line-height:1.6;color:#9A8D7C;\">This code expires in {minutes} minutes.</p>");
+        content.Append($"<p style=\"margin:0;font-family:{EmailFont};font-size:13px;line-height:1.6;color:#9A8D7C;\">If you didn't try to sign in, you can ignore this email — your account stays secure.</p>");
+
+        return BuildEmailShell(
+            "Your verification code",
+            $"Your sign-in code is {code}. It expires in {minutes} minutes.",
+            content.ToString());
+    }
+
+    /// <summary>Plain-text version of the 2FA email for Gmail OTP detection.</summary>
+    private static string BuildTwoFactorEmailText(string email, string code, int minutes)
+    {
+        return $@"Your sign-in code
+
+Your verification code is: {code}
+
+Enter this code to finish signing in to {email}.
+
+This code expires in {minutes} minutes.
+
+If you didn't try to sign in, you can ignore this email — your account stays secure.";
+    }
+
+    /// <summary>
+    /// Security notification sent after a successful sign-in. Shows the device, browser,
+    /// IP address, and timestamp so the user can spot unfamiliar logins.
+    /// </summary>
+    private static string BuildSecurityLoginEmailHtml(string email, LoginInfo info)
+    {
+        var content = new StringBuilder();
+        content.Append($"<h1 style=\"margin:0 0 14px 0;font-family:{EmailFont};font-size:24px;line-height:1.3;font-weight:700;color:#2B2118;\">New sign-in detected</h1>");
+        content.Append($"<p style=\"margin:0 0 28px 0;font-family:{EmailFont};font-size:15px;line-height:1.65;color:#5C5245;\">Your KITA account (<strong style=\"color:#2B2118;\">{System.Net.WebUtility.HtmlEncode(email)}</strong>) was just accessed. Here are the details:</p>");
+
+        // Details card: a clean table with rows for each piece of info.
+        content.Append("<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"margin:0 0 28px 0;width:100%;background-color:#F2F5EE;border-radius:12px;overflow:hidden;\">");
+
+        // Build rows, tracking the last one to remove its bottom border.
+        var rows = new List<(string label, string value)>
+        {
+            ("Time", info.Timestamp),
+            ("Device", info.Device),
+            ("Browser", info.Browser),
+            ("Operating system", info.OperatingSystem),
+            ("IP address", info.IpAddress),
+        };
+        if (!string.IsNullOrEmpty(info.Location))
+        {
+            rows.Add(("Location", info.Location));
+        }
+
+        for (int i = 0; i < rows.Count; i++)
+        {
+            var (label, value) = rows[i];
+            var border = i < rows.Count - 1 ? "border-bottom:1px solid #E1EEE3;" : "";
+            content.Append("<tr>");
+            content.Append($"<td style=\"padding:14px 20px;font-family:{EmailFont};font-size:13px;font-weight:600;color:#5C5245;{border}width:120px;vertical-align:top;\">{label}</td>");
+            content.Append($"<td style=\"padding:14px 20px;font-family:{EmailFont};font-size:14px;color:#2B2118;{border}\">{System.Net.WebUtility.HtmlEncode(value)}</td>");
+            content.Append("</tr>");
+        }
+
+        content.Append("</table>");
+
+        content.Append($"<p style=\"margin:0 0 20px 0;font-family:{EmailFont};font-size:14px;line-height:1.6;color:#5C5245;\">If this was you, no further action is needed. Your account is secure.</p>");
+        content.Append($"<p style=\"margin:0 0 20px 0;font-family:{EmailFont};font-size:14px;line-height:1.6;color:#5C5245;\"><strong style=\"color:#B23A2F;\">If you don't recognize this sign-in</strong>, change your password immediately and contact your school administrator.</p>");
+        content.Append($"<p style=\"margin:0;font-family:{EmailFont};font-size:12px;line-height:1.6;color:#9A8D7C;\">This is an automated security notification. Please do not reply to this email.</p>");
+
+        return BuildEmailShell(
+            "New sign-in to your KITA account",
+            $"Your account was accessed from {info.Device} on {info.Browser}.",
+            content.ToString());
+    }
+
+    /// <summary>Captured login metadata for the security notification email.</summary>
+    private record LoginInfo(
+        string Timestamp,
+        string Device,
+        string Browser,
+        string OperatingSystem,
+        string IpAddress,
+        string? Location);
+
+    /// <summary>
+    /// Extracts login metadata from the current HTTP request: IP address, browser,
+    /// operating system, and device type. Uses X-Forwarded-For for proxied requests.
+    /// </summary>
+    private LoginInfo ExtractLoginInfo(HttpContext context)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var timestamp = now.ToString("MMMM d, yyyy 'at' h:mm:ss tt tt",
+            System.Globalization.CultureInfo.InvariantCulture) + " UTC";
+
+        // IP address: prefer X-Forwarded-For (first hop) for proxied requests.
+        var ipAddress = context.Request.Headers["X-Forwarded-For"].FirstOrDefault()
+            ?.Split(',')[0].Trim();
+        if (string.IsNullOrEmpty(ipAddress))
+        {
+            ipAddress = context.Connection.RemoteIpAddress?.ToString() ?? "Unknown";
+        }
+
+        // Parse User-Agent for browser, OS, and device type.
+        var userAgent = context.Request.Headers["User-Agent"].ToString();
+        var (browser, os, device) = ParseUserAgent(userAgent);
+
+        // Location: placeholder for future geolocation service integration.
+        string? location = null;
+
+        return new LoginInfo(timestamp, device, browser, os, ipAddress, location);
+    }
+
+    /// <summary>
+    /// Lightweight User-Agent parser. Extracts browser name/version, operating system,
+    /// and device type (Desktop, Mobile, Tablet). No external dependencies.
+    /// </summary>
+    private static (string browser, string os, string device) ParseUserAgent(string userAgent)
+    {
+        if (string.IsNullOrWhiteSpace(userAgent))
+        {
+            return ("Unknown", "Unknown", "Unknown");
+        }
+
+        var ua = userAgent.ToLowerInvariant();
+
+        // Browser detection (order matters: Edge before Chrome, Chrome before Safari).
+        string browser = "Unknown";
+        if (ua.Contains("edg/") || ua.Contains("edge/"))
+        {
+            browser = "Edge";
+        }
+        else if (ua.Contains("chrome/") && !ua.Contains("chromium"))
+        {
+            browser = "Chrome";
+        }
+        else if (ua.Contains("safari/") && !ua.Contains("chrome"))
+        {
+            browser = "Safari";
+        }
+        else if (ua.Contains("firefox/"))
+        {
+            browser = "Firefox";
+        }
+        else if (ua.Contains("opera") || ua.Contains("opr/"))
+        {
+            browser = "Opera";
+        }
+
+        // Extract browser version.
+        var browserVersion = ExtractVersion(ua, browser.ToLowerInvariant());
+        if (!string.IsNullOrEmpty(browserVersion))
+        {
+            browser += " " + browserVersion;
+        }
+
+        // Operating system detection.
+        string os = "Unknown";
+        if (ua.Contains("windows nt 10"))
+        {
+            os = "Windows 10/11";
+        }
+        else if (ua.Contains("windows nt 6.3"))
+        {
+            os = "Windows 8.1";
+        }
+        else if (ua.Contains("windows nt 6.2"))
+        {
+            os = "Windows 8";
+        }
+        else if (ua.Contains("windows"))
+        {
+            os = "Windows";
+        }
+        else if (ua.Contains("mac os x") || ua.Contains("macintosh"))
+        {
+            os = "macOS";
+        }
+        else if (ua.Contains("android"))
+        {
+            os = "Android";
+        }
+        else if (ua.Contains("iphone") || ua.Contains("ipad") || ua.Contains("ios"))
+        {
+            os = "iOS";
+        }
+        else if (ua.Contains("linux"))
+        {
+            os = "Linux";
+        }
+
+        // Device type detection.
+        string device = "Desktop";
+        if (ua.Contains("mobile") || ua.Contains("android") && !ua.Contains("tablet"))
+        {
+            device = "Mobile";
+        }
+        else if (ua.Contains("tablet") || ua.Contains("ipad"))
+        {
+            device = "Tablet";
+        }
+        else if (ua.Contains("iphone") || ua.Contains("ipod"))
+        {
+            device = "Mobile";
+        }
+
+        return (browser, os, device);
+    }
+
+    /// <summary>Extracts a version number following the browser name in a User-Agent string.</summary>
+    private static string? ExtractVersion(string userAgent, string browserName)
+    {
+        var index = userAgent.IndexOf(browserName, StringComparison.Ordinal);
+        if (index < 0) return null;
+
+        var after = userAgent[(index + browserName.Length)..].TrimStart('/');
+        var versionEnd = after.IndexOfAny([' ', ';', ')']);
+        if (versionEnd < 0) versionEnd = after.Length;
+
+        var version = after[..versionEnd].Trim();
+        // Only return if it looks like a version number (starts with digit).
+        return version.Length > 0 && char.IsDigit(version[0]) ? version : null;
     }
 }

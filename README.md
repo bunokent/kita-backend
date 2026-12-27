@@ -30,9 +30,9 @@ KITA is an independent personal project, not an official government or Departmen
 - Manages the vegetable reference list, including times planted and date created; vegetables already used in sales or plantings are protected from deletion.
 - Produces dashboard and school-year reports for the frontend.
 - Persists ledger data in PostgreSQL through Entity Framework Core migrations.
-- Uses JWT bearer authentication; API routes require authentication by default, except login and the password-reset endpoints.
+- Uses JWT bearer authentication with two-factor sign-in; API routes require authentication by default, except login, 2FA verification, and the password-reset endpoints.
 - Seeds initial reference data and creates the coordinator account from a seed email when configured.
-- Sends a password-reset email over SMTP when the coordinator uses "forgot password".
+- Sends transactional emails over the Brevo API: password-reset links, 2FA sign-in codes, password-change notifications, and security sign-in alerts with device and IP details.
 - Serves Swagger UI in Development for local API exploration.
 
 ## Technology
@@ -123,9 +123,10 @@ If the EF CLI is not installed, install it with `dotnet tool install --global do
 | `Seed:CoordinatorPassword` | No | Password for that account; defaults to `gpp123` when unset |
 | `App:FrontendUrl` | No | Frontend base URL used to build password-reset links |
 | `Auth:ResetTokenMinutes` | No | Password-reset token lifetime; defaults to 60 minutes |
-| `Brevo:ApiKey` | For password-reset email | Brevo API key from Brevo → SMTP & API → API Keys. Supply by environment variable, never in `appsettings.json` |
-| `Brevo:FromEmail` | For password-reset email | Verified sender email in Brevo (Senders & domains) |
-| `Brevo:FromName` | For password-reset email | Sender name shown in the email; defaults to `KITA GPP` |
+| `Auth:TwoFactorTokenMinutes` | No | Two-factor sign-in token lifetime; defaults to 10 minutes |
+| `Brevo:ApiKey` | For transactional email | Brevo API key from Brevo → SMTP & API → API Keys. Supply by environment variable, never in `appsettings.json` |
+| `Brevo:FromEmail` | For transactional email | Verified sender email in Brevo (Senders & domains) |
+| `Brevo:FromName` | For transactional email | Sender name shown in the email; defaults to `KITA GPP` |
 
 Secrets are supplied locally through .NET User Secrets and in deployment through the host's secret/environment configuration. A backend `.env.example` is intentionally not provided because ASP.NET Core does not load dotenv files by default.
 
