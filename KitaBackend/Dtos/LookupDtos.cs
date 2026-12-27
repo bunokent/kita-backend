@@ -1,6 +1,11 @@
 namespace KitaBackend.Dtos;
 
-public record VegetableDto(long Id, string Name, int PlantingCount, DateTimeOffset CreatedAt);
+public record VegetableDto(
+    long Id,
+    string Name,
+    int PlantingCount,
+    int SalesCount,
+    DateTimeOffset CreatedAt);
 
 public record CreateVegetableRequest(string Name);
 

@@ -20,6 +20,7 @@ public class LookupsController(AppDbContext db) : ControllerBase
                 v.Id,
                 v.Name,
                 db.Plantings.Count(p => p.VegetableId == v.Id),
+                db.VegetableSales.Count(s => s.VegetableId == v.Id),
                 v.CreatedAt))
             .ToListAsync();
         return Ok(vegetables);
@@ -62,7 +63,7 @@ public class LookupsController(AppDbContext db) : ControllerBase
         await db.SaveChangesAsync();
 
         return StatusCode(StatusCodes.Status201Created,
-            new VegetableDto(vegetable.Id, vegetable.Name, 0, vegetable.CreatedAt));
+            new VegetableDto(vegetable.Id, vegetable.Name, 0, 0, vegetable.CreatedAt));
     }
 
     [HttpPut("vegetables/{id:long}")]
@@ -106,7 +107,8 @@ public class LookupsController(AppDbContext db) : ControllerBase
         await db.SaveChangesAsync();
 
         var plantingCount = await db.Plantings.CountAsync(p => p.VegetableId == id);
-        return Ok(new VegetableDto(vegetable.Id, vegetable.Name, plantingCount, vegetable.CreatedAt));
+        var salesCount = await db.VegetableSales.CountAsync(s => s.VegetableId == id);
+        return Ok(new VegetableDto(vegetable.Id, vegetable.Name, plantingCount, salesCount, vegetable.CreatedAt));
     }
 
     /// <summary>Removes an unused vegetable. Vegetables that already appear in sales or
