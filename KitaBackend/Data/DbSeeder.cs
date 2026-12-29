@@ -119,6 +119,16 @@ public static class DbSeeder
             }
         }
 
-        await db.SaveChangesAsync();
+        await db.SaveChangesAsync(); // persist reference data so the school year has its real Id
+
+        // The ledger itself: sales, other income, expenses, and plantings from the
+        // coordinator's S.Y. 2026-27 records. Each part of LedgerSeeder runs only
+        // when its table is empty, so real entries are never overwritten.
+        var year = await db.SchoolYears.AsNoTracking().FirstOrDefaultAsync(y => y.IsActive)
+            ?? await db.SchoolYears.AsNoTracking().OrderBy(y => y.Id).FirstOrDefaultAsync();
+        if (year is not null)
+        {
+            await LedgerSeeder.SeedAsync(db, year.Id, logger);
+        }
     }
 }

@@ -31,7 +31,7 @@ KITA is an independent personal project, not an official government or Departmen
 - Produces dashboard and school-year reports for the frontend.
 - Persists ledger data in PostgreSQL through Entity Framework Core migrations.
 - Uses JWT bearer authentication with two-factor sign-in; API routes require authentication by default, except login, 2FA verification, and the password-reset endpoints.
-- Seeds initial reference data and creates the coordinator account from a seed email when configured.
+- Seeds initial reference data, creates the coordinator account from a seed email when configured, and fills empty ledger tables with the S.Y. 2026-27 records (sales, other income, expenses, and plantings back-computed from the harvest dates). Ledger seeding never overwrites existing entries.
 - Sends transactional emails over the Brevo API: password-reset links, 2FA sign-in codes, password-change notifications, and security sign-in alerts with device and IP details.
 - Serves Swagger UI in Development for local API exploration.
 
@@ -175,7 +175,7 @@ Before the first deploy, open the service's **Environment** tab and set:
 
 ### 4. Deploy
 
-Trigger the deploy. On first boot the app applies the EF migrations to Supabase and seeds the units, vegetables, the active school year, and the coordinator account. Render then health-checks `GET /health`, which returns `200` when the database is reachable and `503` otherwise.
+Trigger the deploy. On first boot the app applies the EF migrations to Supabase, seeds the units, vegetables, the active school year, the coordinator account, and the S.Y. 2026-27 ledger (sales, other income, expenses, and plantings from the coordinator's records). Render then health-checks `GET /health`, which returns `200` when the database is reachable and `503` otherwise.
 
 ### Notes
 
